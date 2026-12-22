@@ -153,13 +153,13 @@
 
   <script>
     const GITHUB_USER = "s6810886110-prog";
-    const GITHUB_REPO = "dungeon-shop-assets";
+    const GITHUB_REPO = "dungeon-shop-assetsV1";
     const BRANCH = "main";
     const COUNT = 10;
 
     const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${BRANCH}`;
     let items = [];
-    let selectedIndex = 0;
+    let selectedId = 1;
     let activeCategory = "ทั้งหมด";
     let gold = 500;
     let bag = {};
@@ -221,7 +221,7 @@
       items = list;
       renderFilters();
       renderGrid();
-      selectItem(0);
+      selectItemById(items[0]?.id ?? 1);
 
       await Promise.all(items.map(item => new Promise(resolve => {
         const probe = new Image();
@@ -256,10 +256,10 @@
     function renderGrid() {
       const grid = document.getElementById("grid");
       grid.innerHTML = "";
-      items.forEach((item, i) => {
+      items.forEach(item => {
         if (activeCategory !== "ทั้งหมด" && item.category !== activeCategory) return;
         const el = document.createElement("div");
-        el.className = `card ${i === selectedIndex ? "selected" : ""}`;
+        el.className = `card ${item.id === selectedId ? "selected" : ""}`;
         el.innerHTML = `
           <img src="${item.imgUrl}" alt="${item.name}" />
           <div style="font-weight:bold;color:#ffd166;">${item.name}</div>
@@ -268,17 +268,17 @@
         `;
         el.onclick = () => {
           beep(640);
-          selectItem(i);
+          selectItemById(item.id);
           switchScreen("detail");
         };
         grid.appendChild(el);
       });
     }
 
-    function selectItem(i) {
-      selectedIndex = i;
-      const item = items[i];
+    function selectItemById(id) {
+      const item = items.find(it => it.id === id);
       if (!item) return;
+      selectedId = item.id;
       document.getElementById("detailImg").src = item.imgUrl;
       document.getElementById("detailTitle").textContent = `${item.name} (${item.price} G)`;
       document.getElementById("detailText").textContent = item.rawText;
@@ -321,7 +321,7 @@
     });
 
     document.getElementById("buyBtn").onclick = () => {
-      const item = items[selectedIndex];
+      const item = items.find(it => it.id === selectedId);
       if (!item || gold < item.price) return beep(190, 0.14);
       gold -= item.price;
       bag[item.id] = (bag[item.id] || 0) + 1;
@@ -330,7 +330,7 @@
     };
 
     document.getElementById("sellBtn").onclick = () => {
-      const item = items[selectedIndex];
+      const item = items.find(it => it.id === selectedId);
       if (!item || !(bag[item.id] > 0)) return beep(190, 0.14);
       bag[item.id] -= 1;
       gold += Math.floor(item.price * 0.7);
