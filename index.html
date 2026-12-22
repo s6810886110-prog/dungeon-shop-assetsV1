@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pixel Dungeon Shopkeeper</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #14111f;
+      color: #f4efe6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+    .app {
+      width: 100%;
+      max-width: 960px;
+      border: 4px solid #c9984a;
+      background: #221c31;
+      box-shadow: 0 10px 0 #0b0812;
+      padding: 16px;
+    }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 3px solid #4c3d63;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+    .title { font-size: 20px; color: #ffd166; font-weight: bold; }
+    .stats { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    .pill { background: #14111f; border: 2px solid #6b5888; padding: 6px 10px; }
+    .nav, .filters { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    button {
+      background: #3b2d54;
+      color: #fff;
+      border: 3px solid #c9984a;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #523f75; }
+    button.active { background: #c9984a; color: #14111f; }
+    .screen { display: none; }
+    .screen.active { display: block; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: #171324;
+      border: 3px solid #594775;
+      padding: 10px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .card.selected { border-color: #ffd166; }
+    .card img {
+      width: 96px;
+      height: 96px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      background: #2c253d;
+      border: 2px solid #433559;
+      margin-bottom: 8px;
+    }
+    .detail {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 16px;
+      background: #171324;
+      border: 3px solid #c9984a;
+      padding: 16px;
+    }
+    .detail img {
+      width: 160px;
+      height: 160px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      background: #2c253d;
+      border: 2px solid #6b5888;
+    }
+    pre {
+      white-space: pre-wrap;
+      background: #110d1b;
+      border: 2px solid #3c3052;
+      padding: 12px;
+      line-height: 1.5;
+    }
+    .bag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #171324;
+      border: 2px solid #4c3d63;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    @media (max-width: 640px) { .detail { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <div class="title">DUNGEON SHOPKEEPER</div>
+      <div class="stats">
+        <div class="pill" id="goldBox">GOLD: 500</div>
+        <div class="pill" id="statusBox">LOADED: 0/10 IMG | 0/10 TXT</div>
+        <button id="soundBtn" type="button">SFX: ON</button>
+      </div>
+    </div>
+
+    <div class="nav">
+      <button class="active" data-screen="shop">1. หน้าร้าน (10 ไอเทม)</button>
+      <button data-screen="detail">2. รายละเอียดไอเทม</button>
+      <button data-screen="bag">3. กระเป๋า & สรุปยอด</button>
+      <button id="reloadBtn" type="button">โหลดใหม่จาก GitHub</button>
+    </div>
+
+    <div class="filters" id="filters"></div>
+
+    <section id="shop" class="screen active">
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <section id="detail" class="screen">
+      <div class="detail">
+        <img id="detailImg" alt="item" />
+        <div>
+          <h3 id="detailTitle" style="margin-top:0;color:#ffd166;">เลือกไอเทมก่อน</h3>
+          <pre id="detailText">กำลังรอข้อมูลจาก GitHub...</pre>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button id="buyBtn" type="button">ซื้อไอเทม</button>
+            <button id="sellBtn" type="button">ขายคืน (70%)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="bag" class="screen">
+      <div id="bagSummary" class="pill" style="margin-bottom:12px;"></div>
+      <div id="bagList"></div>
+    </section>
+  </div>
+
+  <script>
+    const GITHUB_USER = "s6810886110-prog";
+    const GITHUB_REPO = "dungeon-shop-assets";
+    const BRANCH = "main";
+    const COUNT = 10;
+
+    const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${BRANCH}`;
+    let items = [];
+    let selectedIndex = 0;
+    let activeCategory = "ทั้งหมด";
+    let gold = 500;
+    let bag = {};
+    let sfxOn = true;
+
+    function beep(freq = 520, duration = 0.08) {
+      if (!sfxOn) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = freq;
+        gain.gain.value = 0.05;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (_) {}
+    }
+
+    function parseItem(rawText, idx) {
+      const nameMatch = rawText.match(/ชื่อ\s*:\s*(.+)/);
+      const catMatch = rawText.match(/หมวดหมู่\s*:\s*(.+)/);
+      const priceMatch = rawText.match(/ราคา\s*:\s*(\d+)/);
+      return {
+        id: idx,
+        name: nameMatch ? nameMatch[1].trim() : `Item #${idx}`,
+        category: catMatch ? catMatch[1].trim() : "ทั่วไป",
+        price: priceMatch ? Number(priceMatch[1]) : idx * 30,
+        rawText: rawText.trim(),
+        imgUrl: `${RAW_BASE}/images/item_${String(idx).padStart(2, "0")}.png`
+      };
+    }
+
+    async function loadAssets() {
+      document.getElementById("statusBox").textContent = "LOADING...";
+      let loadedTxt = 0;
+      let loadedImg = 0;
+      const list = [];
+
+      for (let i = 1; i <= COUNT; i++) {
+        const num = String(i).padStart(2, "0");
+        const txtUrl = `${RAW_BASE}/texts/item_${num}.txt`;
+        let rawText = `ชื่อ: ไอเทม #${i}
+หมวดหมู่: ทั่วไป
+ราคา: ${i * 35}
+คำอธิบาย: (โหลดไฟล์ไม่สำเร็จ ตรวจลิงก์ GitHub)`;
+        try {
+          const res = await fetch(txtUrl, { cache: "no-store" });
+          if (res.ok) {
+            rawText = await res.text();
+            loadedTxt++;
+          }
+        } catch (_) {}
+        list.push(parseItem(rawText, i));
+      }
+
+      items = list;
+      renderFilters();
+      renderGrid();
+      selectItem(0);
+
+      await Promise.all(items.map(item => new Promise(resolve => {
+        const probe = new Image();
+        probe.onload = () => { loadedImg++; resolve(); };
+        probe.onerror = () => resolve();
+        probe.src = item.imgUrl;
+      })));
+
+      document.getElementById("statusBox").textContent =
+        `LOADED: ${loadedImg}/${COUNT} IMG | ${loadedTxt}/${COUNT} TXT`;
+    }
+
+    function renderFilters() {
+      const cats = ["ทั้งหมด", ...new Set(items.map(it => it.category))];
+      const wrap = document.getElementById("filters");
+      wrap.innerHTML = "";
+      cats.forEach(cat => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = cat;
+        btn.className = cat === activeCategory ? "active" : "";
+        btn.onclick = () => {
+          activeCategory = cat;
+          beep(560);
+          renderFilters();
+          renderGrid();
+        };
+        wrap.appendChild(btn);
+      });
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "";
+      items.forEach((item, i) => {
+        if (activeCategory !== "ทั้งหมด" && item.category !== activeCategory) return;
+        const el = document.createElement("div");
+        el.className = `card ${i === selectedIndex ? "selected" : ""}`;
+        el.innerHTML = `
+          <img src="${item.imgUrl}" alt="${item.name}" />
+          <div style="font-weight:bold;color:#ffd166;">${item.name}</div>
+          <div style="font-size:11px;color:#b8a9d6;margin-top:2px;">[${item.category}]</div>
+          <div style="font-size:12px;margin-top:4px;">${item.price} G</div>
+        `;
+        el.onclick = () => {
+          beep(640);
+          selectItem(i);
+          switchScreen("detail");
+        };
+        grid.appendChild(el);
+      });
+    }
+
+    function selectItem(i) {
+      selectedIndex = i;
+      const item = items[i];
+      if (!item) return;
+      document.getElementById("detailImg").src = item.imgUrl;
+      document.getElementById("detailTitle").textContent = `${item.name} (${item.price} G)`;
+      document.getElementById("detailText").textContent = item.rawText;
+      renderGrid();
+    }
+
+    function updateHUD() {
+      document.getElementById("goldBox").textContent = `GOLD: ${gold}`;
+      const totalQty = Object.values(bag).reduce((a, b) => a + b, 0);
+      const totalVal = items.reduce((sum, it) => sum + (bag[it.id] || 0) * it.price, 0);
+      document.getElementById("bagSummary").textContent =
+        `จำนวนไอเทมในกระเป๋า: ${totalQty} ชิ้น | มูลค่ารวม: ${totalVal} G`;
+
+      const list = document.getElementById("bagList");
+      list.innerHTML = "";
+      items.forEach(it => {
+        const qty = bag[it.id] || 0;
+        if (!qty) return;
+        const row = document.createElement("div");
+        row.className = "bag-row";
+        row.innerHTML = `<span>${it.name} [${it.category}] x${qty}</span><span>${it.price * qty} G</span>`;
+        list.appendChild(row);
+      });
+      if (!list.innerHTML) {
+        list.innerHTML = `<div class="pill">ยังไม่มีไอเทมในกระเป๋า ลองกดซื้อที่หน้า Detail</div>`;
+      }
+    }
+
+    function switchScreen(id) {
+      document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      document.querySelectorAll(".nav button[data-screen]").forEach(b => {
+        b.classList.toggle("active", b.dataset.screen === id);
+      });
+      if (id === "bag") updateHUD();
+    }
+
+    document.querySelectorAll(".nav button[data-screen]").forEach(btn => {
+      btn.onclick = () => { beep(440); switchScreen(btn.dataset.screen); };
+    });
+
+    document.getElementById("buyBtn").onclick = () => {
+      const item = items[selectedIndex];
+      if (!item || gold < item.price) return beep(190, 0.14);
+      gold -= item.price;
+      bag[item.id] = (bag[item.id] || 0) + 1;
+      beep(780);
+      updateHUD();
+    };
+
+    document.getElementById("sellBtn").onclick = () => {
+      const item = items[selectedIndex];
+      if (!item || !(bag[item.id] > 0)) return beep(190, 0.14);
+      bag[item.id] -= 1;
+      gold += Math.floor(item.price * 0.7);
+      beep(420);
+      updateHUD();
+    };
+
+    document.getElementById("soundBtn").onclick = (e) => {
+      sfxOn = !sfxOn;
+      e.target.textContent = `SFX: ${sfxOn ? "ON" : "OFF"}`;
+    };
+
+    document.getElementById("reloadBtn").onclick = () => { beep(600); loadAssets(); };
+
+    updateHUD();
+    loadAssets();
+  </script>
+</body>
+</html>
